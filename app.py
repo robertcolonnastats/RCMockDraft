@@ -521,6 +521,7 @@ def init_state():
     ss.setdefault("keeper_workbook_rows", default_keeper_workbook_rows())
     ss.setdefault("keeper_selections", [])
     ss.setdefault("keeper_ui_version", 0)
+    ss.setdefault("order_ui_version", 0)
     ss.setdefault("pick_sequence", None)
     ss.setdefault("user_team", None)
     ss.setdefault("idx", 0)
@@ -688,28 +689,36 @@ tab_order, tab_keepers, tab_draft, tab_docs = st.tabs(["🔀 Draft Order", "⭐ 
 
 with tab_order:
     st.header("Set Draft Order")
-    st.write("Click teams below in the order you want them to draft — 1st, then 2nd, then 3rd, "
-             "and so on. Every trade stays attached to the team that made it — if a team traded "
-             "away their Round 5 pick, that's still true no matter which slot they move to here. "
-             "Set this first: it affects who's projected to be kept (e.g. a manager who'd draft "
-             "their favorite player anyway with the 1st overall pick won't keep them there, but "
-             "will if picking anywhere else) — so get the order right before setting keepers.")
+    st.write("Set who picks in each slot below — change just the one(s) you need, no need to "
+             "rebuild the whole list from scratch. Every trade stays attached to the team that "
+             "made it — if a team traded away their Round 5 pick, that's still true no matter "
+             "which slot they move to here. Set this first: it affects who's projected to be "
+             "kept (e.g. a manager who'd draft their favorite player anyway with the 1st overall "
+             "pick won't keep them there, but will if picking anywhere else) — so get the order "
+             "right before setting keepers.")
 
     current_slot_order = st.session_state.slot_order
-    new_slot_order = st.multiselect(
-        "Draft order (1st pick first)", ALL_TEAMS, default=current_slot_order,
-        format_func=team_label, key="slot_order_multiselect"
-    )
+    ver = st.session_state.order_ui_version
+    cols = st.columns(4)
+    chosen = []
+    for i in range(12):
+        default_team = current_slot_order[i] if i < len(current_slot_order) else ALL_TEAMS[i]
+        default_index = ALL_TEAMS.index(default_team) if default_team in ALL_TEAMS else 0
+        with cols[i % 4]:
+            sel = st.selectbox(
+                f"Pick {i + 1}", ALL_TEAMS, index=default_index,
+                format_func=team_label, key=f"order_slot_{i}_{ver}"
+            )
+        chosen.append(sel)
 
-    if len(new_slot_order) < 12:
-        remaining = 12 - len(new_slot_order)
-        st.info(f"Pick {remaining} more team{'s' if remaining != 1 else ''} to complete the order "
-                f"(remove one by clicking its ✕ to fix a mistake).")
+    dupes = sorted({t for t in chosen if chosen.count(t) > 1})
+    if dupes:
+        st.warning("Each team can only appear once: " + ", ".join(team_label(t) for t in dupes))
     elif st.button("Apply New Draft Order", type="primary"):
         st.session_state.draft_order = P.rebuild_draft_order_with_new_slots(
-            st.session_state.base_draft_order, new_slot_order
+            st.session_state.base_draft_order, chosen
         )
-        st.session_state.slot_order = new_slot_order
+        st.session_state.slot_order = chosen
         # A new draft order can change who should default to a round-1
         # loyalty keeper (see should_keep_round1_loyalty_player) — bump
         # this so any keeper dropdowns still on their default (never
