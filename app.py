@@ -513,6 +513,7 @@ def init_state():
     ss.setdefault("draft_order", default_draft_order())
     ss.setdefault("base_draft_order", default_draft_order())
     ss.setdefault("slot_order", P.slot_order_from_draft_order(default_draft_order()))
+    ss.setdefault("order_staging", list(ss["slot_order"]))
     ss.setdefault("adp_ranked", default_adp_pool())
     ss.setdefault("full_player_rows", default_full_player_list())
     ss.setdefault("adp_all", None)
@@ -689,36 +690,54 @@ tab_order, tab_keepers, tab_draft, tab_docs = st.tabs(["🔀 Draft Order", "⭐ 
 
 with tab_order:
     st.header("Set Draft Order")
-    st.write("Set who picks in each slot below — change just the one(s) you need, no need to "
-             "rebuild the whole list from scratch. Every trade stays attached to the team that "
-             "made it — if a team traded away their Round 5 pick, that's still true no matter "
-             "which slot they move to here. Set this first: it affects who's projected to be "
-             "kept (e.g. a manager who'd draft their favorite player anyway with the 1st overall "
-             "pick won't keep them there, but will if picking anywhere else) — so get the order "
-             "right before setting keepers.")
+    st.write("This is the actual snake draft order — a plain 1-12 list, no round reversal. "
+             "Pick a team below and the position you want it at; everyone between its old and "
+             "new spot shifts to make room, same as dragging it there. Every trade stays attached "
+             "to the team that made it — if a team traded away their Round 5 pick, that's still "
+             "true no matter which spot they move to here. Set this first: it affects who's "
+             "projected to be kept (e.g. a manager who'd draft their favorite player anyway with "
+             "the 1st overall pick won't keep them there, but will if picking anywhere else) — so "
+             "get the order right before setting keepers.")
 
-    current_slot_order = st.session_state.slot_order
-    ver = st.session_state.order_ui_version
-    cols = st.columns(4)
-    chosen = []
-    for i in range(12):
-        default_team = current_slot_order[i] if i < len(current_slot_order) else ALL_TEAMS[i]
-        default_index = ALL_TEAMS.index(default_team) if default_team in ALL_TEAMS else 0
-        with cols[i % 4]:
-            sel = st.selectbox(
-                f"Pick {i + 1}", ALL_TEAMS, index=default_index,
-                format_func=team_label, key=f"order_slot_{i}_{ver}"
-            )
-        chosen.append(sel)
+    staging = st.session_state.order_staging
 
-    dupes = sorted({t for t in chosen if chosen.count(t) > 1})
-    if dupes:
-        st.warning("Each team can only appear once: " + ", ".join(team_label(t) for t in dupes))
-    elif st.button("Apply New Draft Order", type="primary"):
-        st.session_state.draft_order = P.rebuild_draft_order_with_new_slots(
-            st.session_state.base_draft_order, chosen
+    def _sync_move_to_position():
+        chosen_team = st.session_state["move_team_select"]
+        st.session_state["move_to_position"] = staging.index(chosen_team) + 1
+
+    if "move_team_select" not in st.session_state:
+        st.session_state["move_team_select"] = staging[0]
+    if "move_to_position" not in st.session_state:
+        st.session_state["move_to_position"] = staging.index(st.session_state["move_team_select"]) + 1
+
+    move_cols = st.columns([3, 2, 1])
+    with move_cols[0]:
+        move_team = st.selectbox(
+            "Team to move", staging, format_func=team_label,
+            key="move_team_select", on_change=_sync_move_to_position
         )
-        st.session_state.slot_order = chosen
+    with move_cols[1]:
+        move_to = st.number_input(
+            "Move to position", min_value=1, max_value=12, key="move_to_position"
+        )
+    with move_cols[2]:
+        st.write("")
+        st.write("")
+        if st.button("Move"):
+            staging.remove(move_team)
+            staging.insert(int(move_to) - 1, move_team)
+            st.session_state.order_staging = staging
+            st.rerun()
+
+    st.write("**Current order:**")
+    for i, team in enumerate(staging):
+        st.write(f"{i + 1}. {team_label(team)}")
+
+    if st.button("Apply New Draft Order", type="primary"):
+        st.session_state.draft_order = P.rebuild_draft_order_with_new_slots(
+            st.session_state.base_draft_order, staging
+        )
+        st.session_state.slot_order = list(staging)
         # A new draft order can change who should default to a round-1
         # loyalty keeper (see should_keep_round1_loyalty_player) — bump
         # this so any keeper dropdowns still on their default (never
@@ -730,7 +749,7 @@ with tab_order:
 
     st.divider()
     st.caption("Already decided your draft order before? Upload a previously-saved order file "
-               "instead of re-clicking through the 12 teams.")
+               "instead of moving teams one at a time.")
     saved_order_file = st.file_uploader("Saved draft order (CSV)", type=["csv"], key="saved_draft_order_upload")
     if saved_order_file is not None and file_is_new("saved_draft_order_upload", saved_order_file.getvalue()):
         try:
@@ -739,6 +758,7 @@ with tab_order:
                 st.session_state.base_draft_order, loaded_order
             )
             st.session_state.slot_order = loaded_order
+            st.session_state.order_staging = list(loaded_order)
             st.session_state.keeper_ui_version += 1
             reset_draft(clear_team=True)
             st.success("Draft order restored — draft board reset.")
@@ -749,7 +769,7 @@ with tab_order:
     order_buf = io.StringIO()
     w = csv.writer(order_buf)
     w.writerow(["pick", "team"])
-    for i, team in enumerate(current_slot_order, start=1):
+    for i, team in enumerate(staging, start=1):
         w.writerow([i, team])
     st.download_button(
         "⬇️ Save this draft order (CSV)", order_buf.getvalue(),
