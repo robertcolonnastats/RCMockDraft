@@ -709,8 +709,8 @@ with tab_order:
 
     if SORTABLES_AVAILABLE:
         st.caption("Drag a box up or down to move that team — everyone else shifts to make room.")
-        label_to_team = {team_label(t): t for t in staging}
-        labels = [team_label(t) for t in staging]
+        label_to_team = {f"{i + 1}. {team_label(t)}": t for i, t in enumerate(staging)}
+        labels = list(label_to_team.keys())
         sorted_labels = sort_items(labels, direction="vertical", key="order_sortable")
         new_staging = [label_to_team[l] for l in sorted_labels]
         if new_staging != staging:
