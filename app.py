@@ -6,6 +6,12 @@ from pathlib import Path
 
 import streamlit as st
 
+try:
+    from streamlit_sortables import sort_items
+    SORTABLES_AVAILABLE = True
+except Exception:
+    SORTABLES_AVAILABLE = False
+
 from teams import TEAMS, ROSTER_SLOTS, SCORING_CATEGORIES
 import roster_logic as RL
 import parsers as P
@@ -701,37 +707,49 @@ with tab_order:
 
     staging = st.session_state.order_staging
 
-    def _sync_move_to_position():
-        chosen_team = st.session_state["move_team_select"]
-        st.session_state["move_to_position"] = staging.index(chosen_team) + 1
+    if SORTABLES_AVAILABLE:
+        st.caption("Drag a box up or down to move that team — everyone else shifts to make room.")
+        label_to_team = {team_label(t): t for t in staging}
+        labels = [team_label(t) for t in staging]
+        sorted_labels = sort_items(labels, direction="vertical", key="order_sortable")
+        new_staging = [label_to_team[l] for l in sorted_labels]
+        if new_staging != staging:
+            st.session_state.order_staging = new_staging
+            staging = new_staging
+    else:
+        # Fallback if the drag-list component isn't available this session —
+        # still lets you move any team to any position in one step.
+        def _sync_move_to_position():
+            chosen_team = st.session_state["move_team_select"]
+            st.session_state["move_to_position"] = staging.index(chosen_team) + 1
 
-    if "move_team_select" not in st.session_state:
-        st.session_state["move_team_select"] = staging[0]
-    if "move_to_position" not in st.session_state:
-        st.session_state["move_to_position"] = staging.index(st.session_state["move_team_select"]) + 1
+        if "move_team_select" not in st.session_state:
+            st.session_state["move_team_select"] = staging[0]
+        if "move_to_position" not in st.session_state:
+            st.session_state["move_to_position"] = staging.index(st.session_state["move_team_select"]) + 1
 
-    move_cols = st.columns([3, 2, 1])
-    with move_cols[0]:
-        move_team = st.selectbox(
-            "Team to move", staging, format_func=team_label,
-            key="move_team_select", on_change=_sync_move_to_position
-        )
-    with move_cols[1]:
-        move_to = st.number_input(
-            "Move to position", min_value=1, max_value=12, key="move_to_position"
-        )
-    with move_cols[2]:
-        st.write("")
-        st.write("")
-        if st.button("Move"):
-            staging.remove(move_team)
-            staging.insert(int(move_to) - 1, move_team)
-            st.session_state.order_staging = staging
-            st.rerun()
+        move_cols = st.columns([3, 2, 1])
+        with move_cols[0]:
+            move_team = st.selectbox(
+                "Team to move", staging, format_func=team_label,
+                key="move_team_select", on_change=_sync_move_to_position
+            )
+        with move_cols[1]:
+            move_to = st.number_input(
+                "Move to position", min_value=1, max_value=12, key="move_to_position"
+            )
+        with move_cols[2]:
+            st.write("")
+            st.write("")
+            if st.button("Move"):
+                staging.remove(move_team)
+                staging.insert(int(move_to) - 1, move_team)
+                st.session_state.order_staging = staging
+                st.rerun()
 
-    st.write("**Current order:**")
-    for i, team in enumerate(staging):
-        st.write(f"{i + 1}. {team_label(team)}")
+        st.write("**Current order:**")
+        for i, team in enumerate(staging):
+            st.write(f"{i + 1}. {team_label(team)}")
 
     if st.button("Apply New Draft Order", type="primary"):
         st.session_state.draft_order = P.rebuild_draft_order_with_new_slots(
