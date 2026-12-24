@@ -709,9 +709,33 @@ with tab_order:
 
     if SORTABLES_AVAILABLE:
         st.caption("Drag a box up or down to move that team — everyone else shifts to make room.")
-        label_to_team = {f"{i + 1}. {team_label(t)}": t for i, t in enumerate(staging)}
+        # Numbers are drawn with CSS counters keyed to each box's actual DOM
+        # position, not baked into the label text — so they stay 1-12 top to
+        # bottom and relabel live as boxes move, instead of following the
+        # team that was dragged.
+        numbering_style = """
+        .sortable-component { counter-reset: pick-number; }
+        .sortable-item {
+            counter-increment: pick-number;
+            position: relative;
+            padding-left: 2.75rem !important;
+        }
+        .sortable-item::before {
+            content: counter(pick-number) ".";
+            position: absolute;
+            left: 0.9rem;
+            top: 50%;
+            transform: translateY(-50%);
+            font-weight: 700;
+            opacity: 0.85;
+        }
+        """
+        label_to_team = {team_label(t): t for t in staging}
         labels = list(label_to_team.keys())
-        sorted_labels = sort_items(labels, direction="vertical", key="order_sortable")
+        sorted_labels = sort_items(
+            labels, direction="vertical", key="order_sortable",
+            custom_style=numbering_style
+        )
         new_staging = [label_to_team[l] for l in sorted_labels]
         if new_staging != staging:
             st.session_state.order_staging = new_staging
